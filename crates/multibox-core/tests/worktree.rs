@@ -2022,8 +2022,29 @@ fn unity_add_prunes_empty_library_dirs_but_keeps_non_empty_and_empty_asset_dirs(
     fs::create_dir_all(repo.join("client/Assets/Gen/EmptySub")).unwrap();
     commit_all(&repo, "ignore generated assets");
 
+    let plan = multibox_core::build_plan(&repo, true, false, false, None).unwrap();
+    let planned_dirs: std::collections::HashSet<&str> = plan
+        .manifest
+        .dirs
+        .iter()
+        .map(|dir| dir.rel.as_str())
+        .collect();
+    assert!(planned_dirs.contains("client/Library/BuildCache/00/populated"));
+    assert!(!planned_dirs.contains("client/Library/BuildCache/00/empty_bucket"));
+    assert!(!planned_dirs.contains("client/Library/BuildCache/01"));
+    assert!(planned_dirs.contains("client/Library/ShaderCache/00/populated"));
+    assert!(!planned_dirs.contains("client/Library/ShaderCache/compute"));
+    assert!(planned_dirs.contains("client/Assets/Gen/EmptySub"));
+
+    // Test entry-by-entry materialisation on every OS (on macOS APFS, `Mode::Auto`
+    // uses a single recursive `clonefile` for clean whole subtrees like
+    // `Library/BuildCache`, which clones the subtree as one kernel op).
     let mut req = options("../wt", &["--detach"]);
-    req.mode = Mode::Auto;
+    req.mode = if cfg!(target_os = "macos") {
+        Mode::Copy
+    } else {
+        Mode::Auto
+    };
     add(&repo, &req, &Silent).unwrap();
     let wt = repo.parent().unwrap().join("wt");
 
